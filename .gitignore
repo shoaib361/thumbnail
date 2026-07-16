@@ -1,0 +1,19 @@
+node_modules/
+dist/
+build/
+.next/
+*.log
+.env
+.env.local
+apps/api/output/
+apps/api/uploads/
+.DS_Store
+
+# Python (cv-service)
+apps/cv-service/.venv/
+apps/cv-service/__pycache__/
+apps/cv-service/**/__pycache__/
+*.pyc
+
+# Prisma
+apps/api/prisma/dev.db

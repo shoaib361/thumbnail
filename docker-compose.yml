@@ -1,0 +1,140 @@
+name: ai-thumbnail-designer
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: thumbnail_ai
+      POSTGRES_PASSWORD: thumbnail_ai
+      POSTGRES_DB: thumbnail_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thumbnail_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: thumbnail_ai
+      MINIO_ROOT_PASSWORD: thumbnail_ai_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 thumbnail_ai thumbnail_ai_secret &&
+      mc mb -p local/thumbnails &&
+      mc anonymous set download local/thumbnails
+      "
+
+  cv-service:
+    build:
+      context: ./apps/cv-service
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgresql://thumbnail_ai:thumbnail_ai@postgres:5432/thumbnail_ai
+      REDIS_URL: redis://redis:6379
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: thumbnails
+      S3_ACCESS_KEY_ID: thumbnail_ai
+      S3_SECRET_ACCESS_KEY: thumbnail_ai_secret
+      S3_FORCE_PATH_STYLE: "true"
+      S3_PUBLIC_BASE_URL: http://localhost:9000/thumbnails
+      CV_SERVICE_URL: http://cv-service:8001
+      CORS_ORIGIN: http://localhost:3000
+      WEB_APP_URL: http://localhost:3000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-insecure-access-secret-change-me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-insecure-refresh-secret-change-me}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      IMAGE_PROVIDER: ${IMAGE_PROVIDER:-mock}
+    ports:
+      - "4000:4000"
+    command: sh -c "npm run db:deploy --workspace=apps/api && node dist/server.js"
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://thumbnail_ai:thumbnail_ai@postgres:5432/thumbnail_ai
+      REDIS_URL: redis://redis:6379
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: thumbnails
+      S3_ACCESS_KEY_ID: thumbnail_ai
+      S3_SECRET_ACCESS_KEY: thumbnail_ai_secret
+      S3_FORCE_PATH_STYLE: "true"
+      S3_PUBLIC_BASE_URL: http://localhost:9000/thumbnails
+      CV_SERVICE_URL: http://cv-service:8001
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      IMAGE_PROVIDER: ${IMAGE_PROVIDER:-mock}
+    command: node dist/queue/worker.js
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres_data:
+  minio_data:

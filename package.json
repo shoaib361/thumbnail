@@ -1,0 +1,21 @@
+{
+  "name": "ai-thumbnail-designer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI Thumbnail Designer SaaS - monorepo root",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "postinstall": "npm run build:shared",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "build:shared": "npm run build --workspace=packages/shared",
+    "build:api": "npm run build --workspace=apps/api",
+    "pipeline:demo": "npm run build:shared && npm run pipeline:demo --workspace=apps/api"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  }
+}

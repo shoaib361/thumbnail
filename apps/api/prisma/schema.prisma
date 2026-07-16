@@ -1,0 +1,186 @@
+// AI Thumbnail Designer — database schema.
+// The API process owns this schema (Repository Pattern lives in src/db/repositories/*).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum OAuthProvider {
+  google
+  github
+}
+
+enum ProjectStatus {
+  queued
+  running
+  done
+  error
+}
+
+enum CreditReason {
+  generation
+  batch_generation
+  regeneration
+  admin_grant
+  signup_bonus
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String?
+  name          String
+  role          UserRole  @default(user)
+  avatarUrl     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  oauthAccounts OAuthAccount[]
+  projects      Project[]
+  brandKits     BrandKit[]
+  creditEntries CreditLedgerEntry[]
+  usageLogs     UsageLogEntry[]
+
+  @@index([email])
+}
+
+model OAuthAccount {
+  id             String        @id @default(uuid())
+  userId         String
+  provider       OAuthProvider
+  providerUserId String
+  createdAt      DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model BrandKit {
+  id             String   @id @default(uuid())
+  userId         String
+  name           String   @default("Default")
+  logoUrl        String?
+  watermarkUrl   String?
+  brandColors    String[] @default([])
+  preferredFont  String?
+  preferredStyle String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([userId])
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  userId      String
+  title       String
+  status      ProjectStatus @default(queued)
+  input       Json
+  brandKitId  String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brandKit      BrandKit?       @relation(fields: [brandKitId], references: [id], onDelete: SetNull)
+  generationRuns GenerationRun[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model GenerationRun {
+  id                 String        @id @default(uuid())
+  projectId          String
+  jobId              String        @unique
+  status              ProjectStatus @default(queued)
+  regenerationScope  String?
+  parentRunId        String?
+  resultJson         Json?
+  errorMessage       String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  thumbnails Thumbnail[]
+
+  @@index([projectId])
+  @@index([jobId])
+}
+
+model Thumbnail {
+  id              String   @id @default(uuid())
+  generationRunId String
+  conceptId       String
+  storageKey      String
+  rank            Int
+  overallScore    Float
+  ctrScore        Float
+  isBest          Boolean  @default(false)
+  headline        String
+  createdAt       DateTime @default(now())
+
+  generationRun GenerationRun @relation(fields: [generationRunId], references: [id], onDelete: Cascade)
+
+  @@index([generationRunId])
+}
+
+model CreditLedgerEntry {
+  id        String       @id @default(uuid())
+  userId    String
+  amount    Int
+  reason    CreditReason
+  note      String?
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model UsageLogEntry {
+  id        String   @id @default(uuid())
+  userId    String
+  action    String
+  metadata  Json?
+  costUsd   Float?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AdminSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model PromptTemplate {
+  id        String   @id @default(uuid())
+  name      String
+  stage     String
+  template  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stage])
+}
